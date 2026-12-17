@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+
+<!--Head-->
+<head>
+	<html lang="en">
+	<meta name="viewport">
+	<meta charset="UTF-8">
+	<title>LIS</title>
+	<link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+	<!--Header-->
+	<header>
+	<h1>The LIS CPU</h1>
+	<p>An oversimplified documentation.</p>
+	</header>
+	
+	<!--Main website block-->
+	<main>
+	
+		<!--About-->
+		<h2>About the LIS</h2>
+		<p>The LIS is a series of Micro-Processors made in Scratch™</p>
+		<p>LIS was initially created as a basic 8-bit Micro-Processor which has branched out into <strong>three main versions</strong>,<br>but for this documentation, we'll be covering the <strong>LIS16</strong></p>
+		
+		<!--Index-->
+		<h2 style="margin-top: 64px;">Index of Documentation</h2>
+		<ul style="display: inline-block; text-align: left;">
+			<li><a href="#A">Section A - Intro & Architecture</a></li>
+			<li><a href="#B">Section B - ROM & Memory</a></li>
+			<li><a href="#C">Section C - Graphics & Assembly</a></li>
+		</ul>
+		
+		<!--Section A-->
+		<h3>Section A - Introduction & Architecture</h3>
+		<Section id="A">	
+				<p>As stated before, the LIS16 is a Micro-Processor that was made in Scratch. It's a 16-bit, Turing complete CPU capable of running games like PONG and Breakout.</p>
+				<p style="float: left; width: 76%;">It's nowhere near close to being slow. It runs at 4634IPS (Instructions per second) and is a single core CPU. It has the potential and capability to be a multi-core CPU but the current version is only a single core CPU.<br><br>The LIS uses a Push ROM system to talk to other components, like a GPU or APU. This means that instructions designed for other components get put into a Push ROM list that those components read from, they then execute that instruction and wait for the next one to be fed to them. This helps stop overcomplication since the components never read directly from the ROM. This also scales meaning theoredically you could use a infinite amount of components with it but you'll probably only ever use ~2. The only downside with this system is that its a bit slow and it can cause bottlenecks if the component its talking to is too fast for it to keep up with.</p>
+				
+				<img src="img/Breakout.png">
+				<p><br><br><br>Architecture is where the LIS strays a bit from traditional processors. Rather than using  the standard <i>(Fetch -> Decode -> Execute)</i> loop, the LIS instead uses a <i>(Fetch -> Split -> Decode -> Execute)</i> loop however we'll cover the Split step in a later section. When it comes to actual instructions the CPU uses a 4-bit layout <i>(4+4+4+4 = 16-bits)</i> and since operands are 4-bits long that means the largest possible memory amount this CPU can work with is <i>10^4 - 1</i>. Thats about 9 Kilo Bytes of max memory, anything higher is impossible for the CPU to address but for most things being ran on the LIS, thats fine.</p>
+		</Section>
+		
+		<!--Section B-->
+		<h3>Section B - ROM & Memory</h3>
+		<Section id="B">
+			<p>We'll start this section off by talking about the ROM arcitecture. The LIS uses what we'll refer to as a <i>inline instruction ROM</i>, this means that one item of ROM can hold multiple instructions. But this system has its downsides - for example you can't put a CPU instruction right after a GPU instruction on the same line, you have to use a new line. This is because GPU instructions are 22-bits long unlike CPU instructions which are 16-bits long. Ths means that during splitting, bits of a GPU instruction and be mixed with a CPU instruction giving you unexpected behaviour<br><br></p>
+			
+			<p style="float: right; width: 76%;">Speaking about splitting, lets talk about the splitter. The splitters job is the take inline instructions and split them up into separate instruction to then be executed. It does this by going letter by letter until it has a 16-bit string which it then feeds into the decoder which then runs it to the ALU.The splitter also supports GPU splitting by making a 22-bit string rather than 16-bit string, this string is then put into the push ROM where the GPU decodes and runs it. The problem is that with conditinal statements, if the condition is not met then it does a 16-bit skip to skip over the next immediate line of code but if the next line of code is a 22-bit GPU instruction then it doesnt skip over it completely causing some parts of it to leak into the next instruction and causing unusual behaviour and bugs so its typically better to have GPU instruction on their own lines separated from other lines.</p>
+			<img src="img/Diagram.png">
+			<p>Moving to memory, memory handling for the LIS is very straight forward. Almost every instruction has a operand that points to memory, it reads that memory cell and uses the data in it for whatever it needs to do.The amount of memory you have is determined by the header of your program via the <i>int [#]</i> instruction. Whatever number you put in the brackets is how much memory you get. Memory cells can store both text and letters / symbols.</p>
+		</Section>
+		
+		<!--Section C-->
+		<h3>Section C - Graphics & Assembly</h3>
+		<Section id="C">
+		 <p>For the last section, we're going to cover the GIS3 graphics accelerator and LIScript - the official assembly language for the LIS16. The GIS3 is a 22-bit graphics accelerator designed to act as a peripheral to the LIS16. It runs at around 55IPS (Instructions per second), has full color support but features only 2 instructions, those instructions are <i>quad and mask</i> and as established before it works via the Push ROM system to execute instructions. The GIS3 is unique due to the fact that since its so slow and full screen redraws are costly it never redraws the entire screen ever again after the initial screen draw, this means that in order to stop moving objects from leaving trails you have to draw a black quad at its original position via the <i>hide</i> command.</p>
+			<p style="float: left; width: 76%;">For now this is all you really need to know about the GIS3, either way this documentation IS about the LIS16 so lets not go too deep into how it works. But now, lets move onto LIScript and this will definetly be the longest part of this whole documentation so lets get into it - LIScript is a non-object oriented, assembly language designed for the LIS16. It currently has no library support, 16 instructions, inline support and an official compiler and IDE. It compiles directly to binary and uses the same structure for all instructions. The main 16 keywords are: <i>int, end, add, sub, inc, dec, ins, mov, com, cmp, cmg, cml, key, jmp, ref & ind</i>, each of which we will cover its use style, operand bandwidth and meaning. </p>			
+			<img src="img/Flow.png">
+			<p>add, sub and com all use 3 operands and are structured as so: <i>opcode</i> [<i>@operand, @operand, @destination</i>]. <br>add and sub are straight forward with sub being subtraction, com is used to combine two memory addresses into one so for exmple,<br> <i>h + i = hi</i>. The @ symbols are used to symbolize that operand refers to a memory address, any operand that doesn't use a @ symbol is a immediate value and doesn't refer to a memory address.<br>cmp, cmg and cml all use 3 operands and are structured as so: <i>opcode</i> [<i>@value, @value</i>]{ }.<br>The values are used for their logics, for cmp it checks if value 1 is equal to value 2, cmg checks if value 1 is larger than value 2 and cml checks if value 1 is less than value 2. Whatever opcode is put in the curly brackets will only be executed if the condition is met, key(checks if a key is pressed) works the same way except key is structured as <i>key</i> [<i>key</i>]{ }.<br>inc, dec and jmp all use just 1 operand and are structured as so: <i>opcode</i> [<i>@address</i>].<br>inc increments the number in the specified memory address and dec does the opposite nd jump sets the program counter to the specified ROM address. int also uses just one operand but it doesn't refer to a memory address and is instead used to specify how much memory you get to use, it looks like this <i>int [16]</i> and end uses NO operands so it looks like this <i>end []</i>.<br>ins, mov and ref all use 2 operands and are structured as so: <i>opcode</i> [<i>@source, @destination</i>].<br>ins is used to insert a letter or number into a memory address, think of it as a "set variable" block from scratch. mov as implied is used to move data from one memory address into another. ref is like a jump and return, the first value is what ROM address to jump to and the second one refers to a memory address which holds a number - this number is the ROM address at which after being executed the program counter will be set back to the original ref's ROM address. both ins and ref use immediate values for their first operand unlike mov which refers to a memory address.<br>the final instruction (ind) is like a switch, you can set it to either 1 or 0. When its at one it makes it so all instructions use indirect indexing, when ind is set to 0, they use direct indexing. It's structured as </i>ind</i> [<i>value</i>]</p>
+			
+			<p>another thing to note is that LIScript is a semi-colon language meaning you have to put a semi-colon at the end of every line of code, additionally you can make comments by adding a # at the start of a line. Some code examples</p>
+<div class="triplet">
+				<!-- Left Column: Hello World -->
+				<div class="tung">
+					<h3 style="margin-left:0px;">Hello World program</h3>
+					<pre><code>
+int [6];
+ins [h, @1];
+ins [e, @2];
+ins [l, @3];
+ins [o, @4];
+#making the word hello
+com [@1, @2, @1];
+com [@1, @3, @1];
+com [@1, @3, @1];
+com [@1, @4, @1];
+#inserts for the word world
+ins [w, @2];
+ins [r, @5];
+ins [d, @6];
+#making the word world
+com [@2, @4, @2];
+com [@2, @5, @2];
+com [@2, @3, @2];
+com [@2, @6, @2];
+ins [ , @3];
+#combining both
+com [@1, @3, @1];
+com [@1, @2, @1];
+end[];
+					</code></pre>
+				</div>
+				
+				<!-- Right Column: Fibonacci on top, Address Indexing underneath -->
+				<div class="tung">
+					<div>
+						<h3 style="margin-left:0px;">Fibonacci program (first 9 numbers)</h3>
+						<pre><code>
+int [5]; ins [1, @1]; ins [1, @2]; ins [0, @4]; ins [5, @5];
+add [@1, @2, @2]; 
+mov [@1, @3];
+mov [@2, @1];
+add [@1, @3, @2];
+inc [@4];
+#If @4 is less than @5, it jumps again
+cml [@4, @5]{jmp [@3]};
+#If @4 is bigger than @5, it ends the program
+cmg [@4, @5]{end []};
+						</code></pre>
+					</div>
+					
+					<div>
+						<h3 style="margin-left:0px;">Indirect addressing program</h3>
+						<pre><code>
+int [4]; ins [h, @1]; ins [i, @2];
+ins [1, @3]; ins [2, @4];
+#Toggling address indexing
+ind [1];
+#Combining the h & i
+com [@3, @4, @3];
+end[];
+						</code></pre>
+					</div>
+				</div>
+			</div>
+
+<p>Another thing to note about LIScript is that currently, it has partial GIS3 support meaning you need to use raw GIS3 binary alongside LIScript code. there are two GIS3 instructions currently: <i>02</i> & <i>22</i>. <i>02</i> is the mask command and is used to draw a black square over something, it is to be treated as the erase instruction however due to the fact that it can only draw a black square over an object, all backgrounds must be black as well. <i>22</i> is the quad command and is used to draw a quad to the screen of any RGB color.<br><br> Each instruction is structured as a 22-character long string like so: <i>2200010002000300040005</i>. we can separate it into chunks for better readability:<br> [22][0001][0002][0003][0004][0005], chunk 1 is the opcode, chunk 2 is the width, chunk 3 is the height, chunk 4 is the x position, chunk 5 is the y position and chunk 6 is the RGB color. Each chunk points to a place in memory rather than a immediate value so <i>0001</i> points to <i>memory[1]</i>. You can write your own LIScript code in the space below:</p><iframe src="htm/lide.html" width="100%" height="700px" style="border: none; border-radius: 8px;" id="I"></iframe>
+			
+			
+			
+		</Section>
+	</main>
+	
+	<!--Footer-->
+	<footer>©LIS 2026</footer>
+</body>

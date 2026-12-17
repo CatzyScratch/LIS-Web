@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>LIDE</title>
+	<link rel="stylesheet" href="style.css">
+	<style>
+		.syntax-bubble {
+			position: absolute;
+			z-index: 20;
+			display: none;
+			background: #0c3085;
+			color: #ffffff;
+			font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+			font-size: 0.85em;
+			padding: 6px 10px;
+			border-radius: 6px;
+			border: 1px solid #3469e3;
+			box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+			pointer-events: none;
+			white-space: nowrap;
+		}
+		.syntax-bubble .desc {
+			display: block;
+			color: #cbd5e1;
+			font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+			font-size: 0.85em;
+			margin-top: 2px;
+		}
+	</style>
+</head>
+<body>
+	<main>
+		<div class="toolbar">
+			<div class="toolbar-row">
+				<a href="#" onclick="compileProgram(event)">Compile</a>
+				<a href="#" onclick="openFile(event)">Open File</a>
+				<a href="#" onclick="saveCurrentFile(event)">Save File</a>
+				<div id="statusBox" class="status-bar">Ready</div>
+			</div>
+
+			<input type="file" id="fallbackFileInput" accept=".txt,.lis,.lisc,text/plain" style="display:none" onchange="handleFallbackFile(event)">
+		</div>
+
+		<div class="ide-stack">
+			<!-- Source Code Editor -->
+			<div class="pane">
+				<div class="pane-header">
+					<div class="pane-header-right">
+						<span id="activeFileName" style="font-size: 0.85em; color: #57606a;"></span>
+					</div>
+				</div>
+				<div class="editor-wrapper">
+					<div id="lineNumbers" class="line-numbers">1</div>
+					<div class="code-stage">
+						<pre id="highlightLayer" class="highlight-layer" aria-hidden="true"></pre>
+						<textarea id="codeInput" spellcheck="false" wrap="off" oninput="onEditorInput()" onkeyup="updateSyntaxBubble()" onclick="updateSyntaxBubble()" onblur="hideSyntaxBubble()" onscroll="syncScroll()"></textarea>
+						<div id="syntaxBubble" class="syntax-bubble" aria-hidden="true"></div>
+					</div>
+				</div>
+				<div style="padding: 10px 0; display: flex; align-items: center; justify-content: flex-start;">
+					<span id="romCount" style="font-size: 0.85em; color: #6e7781;">Ready</span>
+				</div>
+			</div>
+		</div>
+	</main>
+
+	<script>
+		// Exact opcode table, binary mappings, field slots, and syntax hints from project.json
+		const OPCODES = {
+			"int": { bin: "0000", fields: "1",   cond: false, syntax: "int [size];",                      desc: "Initialize memory size" },
+			"end": { bin: "1111", fields: "",    cond: false, syntax: "end [];",                          desc: "Halt program execution" },
+			"add": { bin: "0001", fields: "123", cond: false, syntax: "add [@src1, @src2, @dest];",       desc: "dest = src1 + src2" },
+			"sub": { bin: "1000", fields: "123", cond: false, syntax: "sub [@src1, @src2, @dest];",       desc: "dest = true src1 - src2" },
+			"inc": { bin: "0010", fields: "1",   cond: false, syntax: "inc [@addr];",                     desc: "Increment value at address" },
+			"dec": { bin: "0100", fields: "1",   cond: false, syntax: "dec [@addr];",                     desc: "Decrement value at address" },
+			"cmp": { bin: "0011", fields: "12",  cond: true,  syntax: "cmp [@a, @b]{opcode [...]};",      desc: "Run nested opcode if a == b" },
+			"cmg": { bin: "1100", fields: "12",  cond: true,  syntax: "cmg [@a, @b]{opcode [...]};",      desc: "Run nested opcode if a > b" },
+			"jmp": { bin: "1001", fields: "1",   cond: false, syntax: "jmp [@line];",                     desc: "Jump to instruction line" },
+			"key": { bin: "0110", fields: "1",   cond: true,  syntax: "key [char]{opcode [...]};",        desc: "Check key press & run nested" },
+			"ins": { bin: "0101", fields: "13",  cond: false, syntax: "ins [char, @dest];",               desc: "Insert character into address" },
+			"mov": { bin: "1010", fields: "13",  cond: false, syntax: "mov [@src, @dest];",               desc: "Copy value from src to dest" },
+			"com": { bin: "1011", fields: "123", cond: false, syntax: "com [@a, @b, @dest];",             desc: "Combine/concatenate a and b" },
+			"cml": { bin: "1110", fields: "12",  cond: true,  syntax: "cml [@a, @b]{opcode [...]};",      desc: "Run nested opcode if a < b" },
+			"ref": { bin: "1101", fields: "12",  cond: false, syntax: "ref [val, @addr];",                desc: "Reference / set value at address" },
+			"ind": { bin: "0111", fields: "1",   cond: false, syntax: "ind [val];",                       desc: "Indirect index operation" }
+		};
+
+		// Exact 1-indexed character lookup string from project.json
+		const LETTERS = " 1234567890abcdefghijklmnopqrstuvwxyz@#[]{};,`!";
+		const WORD_CHARS = "abcdefghijklmnopqrstuvwxyz";
+		const GPU_PREFIXES = ["02", "22", "20"];
+		const GPU_INSTR_LEN = 22;
+
+		let currentFileHandle = null;
+
+		function setStatus(msg, isError = false) {
+			const statusBox = document.getElementById("statusBox");
+			statusBox.className = isError ? "status-bar status-error" : "status-bar";
+			statusBox.textContent = msg;
+		}
+
+		function extractGpuInstructionAt(str, startPos) {
+			let i = startPos;
+			while (i < str.length && str[i] === " ") {
+				i++;
+			}
+			const prefix = str.slice(i, i + 2);
+			if (!GPU_PREFIXES.includes(prefix)) {
+				return null;
+			}
+			const candidate = str.slice(i, i + GPU_INSTR_LEN);
+			if (candidate.length !== GPU_INSTR_LEN || !/^\d{22}$/.test(candidate)) {
+				throw new Error(`GPU instruction starting with ${prefix} must be ${GPU_INSTR_LEN} digits`);
+			}
+			return {
+				code: candidate,
+				nextPos: i + GPU_INSTR_LEN
+			};
+		}
+
+		// Recursive-descent parser matching the Scratch compiler blocks in project.json
+		class LineParser {
+			constructor(src) {
+				this.src = src;
+				this.pos = 0; // 0-based index into src
+				this.out = "";
+			}
+
+			ch() {
+				return this.pos < this.src.length ? this.src[this.pos] : "";
+			}
+
+			skipSpaces() {
+				while (this.ch() === " ") {
+					this.pos++;
+				}
+			}
+
+			readWord() {
+				let word = "";
+				while (this.pos < this.src.length && WORD_CHARS.includes(this.ch())) {
+					word += this.ch();
+					this.pos++;
+				}
+				return word;
+			}
+
+			readOperand(isCharLookup) {
+				let tok = "";
+				while (this.pos < this.src.length && !"],".includes(this.ch())) {
+					const c = this.ch();
+					if (c !== "@" && !(isCharLookup === false && c === " ")) {
+						tok += c;
+					}
+					this.pos++;
+				}
+				return tok;
+			}
+
+			parseOperand(code, fields, k, ops) {
+				const isCh = (k === 1 && (code === "0110" || code === "0101"));
+				const tok = this.readOperand(isCh);
+				if (tok === "") {
+					throw new Error("missing operand");
+				}
+
+				let val = tok;
+				if (isCh) {
+					if (tok.length > 1) {
+						throw new Error("first operand of ins/key must be one character");
+					}
+					const foundIdx = LETTERS.indexOf(tok);
+					if (foundIdx === -1) {
+						throw new Error("unknown character");
+					}
+					val = String(foundIdx + 1);
+				}
+
+				if (val.length > 4) {
+					throw new Error("operand longer than 4 characters");
+				}
+
+				while (val.length < 4) {
+					val = "0" + val;
+				}
+
+				const slot = Number(fields[k - 1]);
+				ops[slot - 1] = val;
+			}
+
+			parseInstruction() {
+				this.skipSpaces();
+				const word = this.readWord();
+				if (word === "") {
+					throw new Error("expected an instruction");
+				}
+
+				let code = "";
+				let fields = "";
+				let need = 0;
+				let nslots = 3;
+				let cond = false;
+
+				const opSpec = OPCODES[word];
+				if (!opSpec) {
+					throw new Error(`unknown opcode ${word}`);
+				}
+				code = opSpec.bin;
+				fields = opSpec.fields;
+				need = fields.length;
+				nslots = 3;
+				cond = opSpec.cond;
+
+				const ops = new Array(nslots).fill("");
+				this.skipSpaces();
+
+				if (this.ch() === "[") {
+					this.pos++;
+					if (need === 0) {
+						this.skipSpaces();
+						if (this.ch() === "]") {
+							this.pos++;
+						} else {
+							throw new Error(`${word} takes no operands`);
+						}
+					} else {
+						for (let k = 1; k <= need; k++) {
+							this.parseOperand(code, fields, k, ops);
+							const ch = this.ch();
+							if (k === need) {
+								if (ch === "]") {
+									this.pos++;
+								} else if (ch === ",") {
+									throw new Error("too many operands");
+								} else {
+									throw new Error("expected ]");
+								}
+							} else {
+								if (ch === ",") {
+									this.pos++;
+								} else if (ch === "]") {
+									throw new Error(`${word} needs ${need} operands`);
+								} else {
+									throw new Error("expected ,");
+								}
+							}
+						}
+					}
+				} else if (need !== 0) {
+					throw new Error(`missing [ after ${word}`);
+				}
+
+				let instOut = code;
+				for (let i = 0; i < nslots; i++) {
+					instOut += ops[i] === "" ? "0000" : ops[i];
+				}
+				this.out += instOut;
+				return cond;
+			}
+
+			parseBodyInstruction() {
+				this.skipSpaces();
+				const gpu = extractGpuInstructionAt(this.src, this.pos);
+				if (gpu) {
+					this.out += gpu.code;
+					this.pos = gpu.nextPos;
+					return false;
+				}
+				return this.parseInstruction();
+			}
+
+			parseStatement() {
+				const gpu = extractGpuInstructionAt(this.src, this.pos);
+				if (gpu) {
+					this.out += gpu.code;
+					this.pos = gpu.nextPos;
+					this.skipSpaces();
+					if (this.ch() === ";") {
+						this.pos++;
+					}
+					return;
+				}
+
+				const cond = this.parseInstruction();
+				if (cond) {
+					this.skipSpaces();
+					if (this.ch() === "{") {
+						this.pos++;
+						this.parseBodyInstruction();
+						this.skipSpaces();
+						if (this.ch() === "}") {
+							this.pos++;
+						} else {
+							throw new Error("expected }");
+						}
+					} else {
+						throw new Error("a condition needs {instruction} after it");
+					}
+				}
+				this.skipSpaces();
+				if (this.ch() === ";") {
+					this.pos++;
+				} else {
+					throw new Error("missing ;");
+				}
+			}
+
+			compileLine() {
+				this.skipSpaces();
+				while (this.ch() !== "") {
+					this.parseStatement();
+					this.skipSpaces();
+				}
+				return this.out;
+			}
+		}
+
+		function compileProgram(event) {
+			if (event) event.preventDefault();
+			const rawText = document.getElementById("codeInput").value;
+			const lines = rawText.split(/\r?\n/);
+			const compiledRom = [];
+
+			for (let idx = 0; idx < lines.length; idx++) {
+				const lineNum = idx + 1;
+				const src = lines[idx];
+
+				let checkPos = 0;
+				while (checkPos < src.length && src[checkPos] === " ") {
+					checkPos++;
+				}
+				const firstChar = checkPos < src.length ? src[checkPos] : "";
+				if (firstChar === "" || firstChar === "#") {
+					continue;
+				}
+
+				try {
+					const parser = new LineParser(src);
+					const lineBinary = parser.compileLine();
+					compiledRom.push(lineBinary);
+				} catch (err) {
+					const errMsg = `Error on line ${lineNum}: ${err.message}`;
+					setStatus(errMsg, true);
+					document.getElementById("romCount").textContent = "Error";
+					return;
+				}
+			}
+
+			document.getElementById("romCount").textContent = `Compiled ${compiledRom.length} lines`;
+			setStatus(`Compiled ${compiledRom.length} lines`);
+
+			triggerDownload(compiledRom.join("\n"), "compiled.txt");
+		}
+
+		function escapeHtml(str) {
+			return str
+				.replace(/&/g, "&amp;")
+				.replace(/</g, "&lt;")
+				.replace(/>/g, "&gt;");
+		}
+
+		function highlightCode(text) {
+			const lines = text.split(/\r?\n/);
+			const highlightedLines = lines.map(line => {
+				if (line.trim().startsWith("#")) {
+					return `<span class="tok-comment">${escapeHtml(line)}</span>`;
+				}
+				return escapeHtml(line);
+			});
+
+			return highlightedLines.join("\n") + (text.endsWith("\n") ? "\n" : "");
+		}
+
+		function getCaretCoordinates(textarea, position) {
+			const div = document.createElement("div");
+			const style = window.getComputedStyle(textarea);
+			const props = [
+				"boxSizing", "width", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
+				"borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth",
+				"fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing",
+				"lineHeight", "textTransform", "wordSpacing", "tabSize"
+			];
+			div.style.position = "absolute";
+			div.style.visibility = "hidden";
+			div.style.whiteSpace = "pre";
+			props.forEach(prop => { div.style[prop] = style[prop]; });
+
+			div.textContent = textarea.value.substring(0, position);
+			const span = document.createElement("span");
+			span.textContent = textarea.value.substring(position) || ".";
+			div.appendChild(span);
+			document.body.appendChild(div);
+
+			const coords = {
+				top: span.offsetTop - textarea.scrollTop,
+				left: span.offsetLeft - textarea.scrollLeft,
+				lineHeight: parseFloat(style.lineHeight) || 20
+			};
+			document.body.removeChild(div);
+			return coords;
+		}
+
+		function hideSyntaxBubble() {
+			const bubble = document.getElementById("syntaxBubble");
+			if (bubble) bubble.style.display = "none";
+		}
+
+		function updateSyntaxBubble() {
+			const textarea = document.getElementById("codeInput");
+			const bubble = document.getElementById("syntaxBubble");
+			const pos = textarea.selectionStart;
+			const text = textarea.value;
+
+			const lineStart = text.lastIndexOf("\n", pos - 1) + 1;
+			const lineBeforeCaret = text.slice(lineStart, pos);
+
+			if (lineBeforeCaret.trim().startsWith("#")) {
+				hideSyntaxBubble();
+				return;
+			}
+
+			const lastSep = Math.max(lineBeforeCaret.lastIndexOf(";"), lineBeforeCaret.lastIndexOf("{"));
+			const currentStmt = lineBeforeCaret.slice(lastSep + 1);
+
+			let spec = null;
+			const opMatch = currentStmt.match(/^\s*([a-z]{3})\b/);
+			if (opMatch && OPCODES[opMatch[1]]) {
+				spec = OPCODES[opMatch[1]];
+			}
+
+			if (spec) {
+				bubble.innerHTML = `<strong>${escapeHtml(spec.syntax)}</strong><span class="desc">${escapeHtml(spec.desc)}</span>`;
+				bubble.style.display = "block";
+
+				const coords = getCaretCoordinates(textarea, pos);
+				const stage = textarea.parentElement;
+				const maxLeft = Math.max(8, stage.clientWidth - bubble.offsetWidth - 12);
+				const left = Math.min(Math.max(8, coords.left), maxLeft);
+
+				let top = coords.top + coords.lineHeight + 4;
+				if (top + bubble.offsetHeight > stage.clientHeight - 8) {
+					top = Math.max(8, coords.top - bubble.offsetHeight - 4);
+				}
+
+				bubble.style.left = `${left}px`;
+				bubble.style.top = `${top}px`;
+			} else {
+				hideSyntaxBubble();
+			}
+		}
+
+		function onEditorInput() {
+			const textarea = document.getElementById("codeInput");
+			const highlightLayer = document.getElementById("highlightLayer");
+			highlightLayer.innerHTML = highlightCode(textarea.value);
+			updateLineNumbers();
+			syncScroll();
+			updateSyntaxBubble();
+		}
+
+		function updateLineNumbers() {
+			const textarea = document.getElementById("codeInput");
+			const lineNumbers = document.getElementById("lineNumbers");
+			const count = textarea.value.split(/\r?\n/).length;
+			lineNumbers.innerHTML = Array.from({ length: count }, (_, i) => i + 1).join("<br>");
+		}
+
+		function syncScroll() {
+			const textarea = document.getElementById("codeInput");
+			const highlightLayer = document.getElementById("highlightLayer");
+			document.getElementById("lineNumbers").scrollTop = textarea.scrollTop;
+			highlightLayer.scrollTop = textarea.scrollTop;
+			highlightLayer.scrollLeft = textarea.scrollLeft;
+			hideSyntaxBubble();
+		}
+
+		function triggerDownload(content, filename) {
+			const blob = new Blob([content], { type: "text/plain" });
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement("a");
+			a.href = url;
+			a.download = filename;
+			a.click();
+			URL.revokeObjectURL(url);
+		}
+
+		function loadOpenedText(text, filename) {
+			document.getElementById("codeInput").value = text;
+			onEditorInput();
+			hideSyntaxBubble();
+			document.getElementById("activeFileName").textContent = `File: ${filename}`;
+			setStatus(`Opened ${filename}`);
+		}
+
+		async function openFile(event) {
+			if (event) event.preventDefault();
+			if (window.showOpenFilePicker) {
+				try {
+					const [handle] = await window.showOpenFilePicker({
+						types: [{
+							description: "LIScript / ROM Text Files",
+							accept: { "text/plain": [".txt", ".lis", ".lisc"] }
+						}]
+					});
+					currentFileHandle = handle;
+					const file = await handle.getFile();
+					const text = await file.text();
+					loadOpenedText(text, file.name);
+				} catch (err) {
+					if (err.name !== "AbortError") {
+						setStatus("Could not open file.", true);
+					}
+				}
+			} else {
+				document.getElementById("fallbackFileInput").click();
+			}
+		}
+
+		function handleFallbackFile(event) {
+			const file = event.target.files[0];
+			if (!file) return;
+			currentFileHandle = null;
+			const reader = new FileReader();
+			reader.onload = () => {
+				loadOpenedText(reader.result, file.name);
+			};
+			reader.readAsText(file);
+			event.target.value = "";
+		}
+
+		async function saveCurrentFile(event) {
+			if (event) event.preventDefault();
+			const contentToSave = document.getElementById("codeInput").value;
+
+			if (currentFileHandle && currentFileHandle.createWritable) {
+				try {
+					const writable = await currentFileHandle.createWritable();
+					await writable.write(contentToSave);
+					await writable.close();
+					setStatus(`Saved directly to ${currentFileHandle.name}`);
+					return;
+				} catch (err) {
+					setStatus("Failed to write to file.", true);
+					return;
+				}
+			}
+
+			if (window.showSaveFilePicker) {
+				try {
+					const handle = await window.showSaveFilePicker({
+						suggestedName: "code.txt",
+						types: [{
+							description: "Text Files",
+							accept: { "text/plain": [".txt"] }
+						}]
+					});
+					currentFileHandle = handle;
+					const writable = await handle.createWritable();
+					await writable.write(contentToSave);
+					await writable.close();
+					document.getElementById("activeFileName").textContent = `File: ${handle.name}`;
+					setStatus(`Saved directly to ${handle.name}`);
+					return;
+				} catch (err) {
+					if (err.name !== "AbortError") {
+						setStatus("Could not save file.", true);
+					}
+					return;
+				}
+			}
+
+			triggerDownload(contentToSave, "code.txt");
+		}
+	</script>
+</body>
+</html>

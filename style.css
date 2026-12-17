@@ -1,0 +1,79 @@
+.triplet {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    margin: 20px 25px;
+}
+
+.tung {
+    flex: 1;
+    min-width: 280px;
+    display: flex;
+    flex-direction: column;
+}
+
+pre {
+    background-color: #f6f8fa;
+    border: 2px solid #333333;
+	border-radius: 8px;
+    padding: 16px;
+    font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace;
+    font-size: 0.95em;
+    color: #24292f;
+    overflow-x: auto;
+    white-space: pre;
+    max-width: 100%;
+    margin: 0;
+}
+
+body {
+	font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Roboto", "Helvetica Neue", Arial, sans-serif;
+	margin: 0;
+	background: #f4f7fb;
+	text-align: left;	
+}
+h2, h3 {
+	margin-left: 10px;
+}
+header {
+	background:linear-gradient(120deg, #3469e3, #0c3085);
+	padding: 20px;
+	
+}
+p, li {
+	margin-top: 15px;
+	font-size:1.4em;
+	margin-left: 25px;
+}
+h1 {
+	text-shadow: 0px 3px 4px black;
+	color: white;
+	margin-left: 25px;
+}
+
+select {
+    background-color: #f6f8fa;
+    border: 2px solid #333333;
+	border-radius: 8px;
+	padding: 10px;
+}
+section {
+	border: 2px solid #333333;
+	border-radius: 3px;
+	
+}
+hr {
+	border: none;
+	height: 2px;
+	background-image: linear-gradient(to left, transparent,#333 );
+	margin-left: 10px;
+}
+
+a {
+	color:#3469e3;
+}
+
+footer {
+	padding: 10px;
+	background: linear-gradient(180deg, #f4f7fb, #cacbcc);
+}

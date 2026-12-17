@@ -1,0 +1,201 @@
+body {
+			font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Roboto", "Helvetica Neue", Arial, sans-serif;
+			margin: 0;
+			background: #f4f7fb;
+			text-align: left;
+		}
+
+		header {
+			background: linear-gradient(120deg, #3469e3, #0c3085);
+			padding: 20px;
+			display: flex;
+			justify-content: flex-start;
+			align-items: center;
+			flex-wrap: wrap;
+		}
+
+		header h1 {
+			text-shadow: 0px 3px 4px black;
+			color: white;
+			margin: 0 0 0 25px;
+		}
+
+		header p {
+			color: #e2e8f0;
+			margin: 15px 0 0 25px;
+			font-size: 1.4em;
+		}
+
+		.back-link {
+			color: white;
+			text-decoration: none;
+			padding: 8px 16px;
+			font-weight: 600;
+		}
+
+		.back-link:hover {
+			text-decoration: underline;
+		}
+
+		main {
+			max-width: 1200px;
+			margin: 25px 0 25px 25px;
+			padding: 0 20px 0 0;
+		}
+
+		.toolbar {
+			display: flex;
+			flex-direction: column;
+			gap: 10px;
+			margin-bottom: 20px;
+			padding: 0;
+		}
+
+		.toolbar-row {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 15px;
+			align-items: center;
+			justify-content: flex-start;
+		}
+
+		.toolbar-row a {
+			color: #3469e3;
+			text-decoration: underline;
+			font-weight: 600;
+			cursor: pointer;
+			font-size: 0.95em;
+			background: none;
+			border: none;
+			padding: 0;
+		}
+
+		.toolbar-row a:hover {
+			color: #0c3085;
+		}
+
+		.status-bar {
+			font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+			font-size: 0.9em;
+			padding: 4px 8px;
+			color: #0c3085;
+		}
+
+		.status-error {
+			color: #991b1b;
+		}
+
+		.ide-stack {
+			display: flex;
+			flex-direction: column;
+			gap: 20px;
+			align-items: flex-start;
+		}
+
+		.pane {
+			width: 100%;
+			overflow: hidden;
+			display: flex;
+			flex-direction: column;
+		}
+
+		.pane-header {
+			background: transparent;
+			padding: 6px 0;
+			font-weight: 600;
+			display: flex;
+			justify-content: flex-start;
+			align-items: center;
+			gap: 12px;
+		}
+
+		.pane-header-right {
+			display: flex;
+			align-items: center;
+			gap: 16px;
+		}
+
+		/* Border ONLY around the code area */
+		.editor-wrapper {
+			display: flex;
+			flex: 1;
+			border: 2px solid #333333;
+            border-radius: 3px;
+            
+			min-height: 440px;
+			background: #f6f8fa;
+			position: relative;
+		}
+
+		.line-numbers {
+			padding: 16px 10px;
+			font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+			font-size: 0.95em;
+			line-height: 1.5;
+			text-align: right;
+			user-select: none;
+			min-width: 28px;
+			overflow: hidden;
+		}
+
+		.code-stage {
+			position: relative;
+			flex: 1;
+			min-height: 440px;
+			overflow: hidden;
+			background: #f6f8fa;
+		}
+
+		.highlight-layer,
+		#codeInput {
+			position: absolute;
+			top: 0;
+			left: 0;
+			width: 100%;
+			height: 100%;
+			box-sizing: border-box;
+			margin: 0;
+			padding: 16px;
+			border: none;
+			font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+			font-size: 0.95em;
+			line-height: 1.5;
+			letter-spacing: normal;
+			tab-size: 4;
+			white-space: pre;
+			overflow: auto;
+			text-align: left;
+		}
+
+		.highlight-layer {
+			z-index: 1;
+			pointer-events: none;
+			color: #111111;
+		}
+
+		#codeInput {
+			z-index: 2;
+			resize: none;
+			border: none;
+			background: transparent;
+			color: transparent;
+			-webkit-text-fill-color: transparent;
+			caret-color: #111111;
+			outline: none;
+		}
+
+		#codeInput::selection {
+			background: rgba(52, 105, 227, 0.25);
+		}
+
+		/* Comment-only Syntax Highlighting */
+		.tok-comment {
+			color: #6e7781;
+			font-style: italic;
+		}
+
+		footer {
+			padding: 12px 25px;
+			margin-top: 30px;
+			text-align: left;
+		}
